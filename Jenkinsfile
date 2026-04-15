@@ -2,49 +2,68 @@ pipeline {
     agent any
 
     environment {
-        // Use your Docker Hub username
-        DOCKER_IMAGE = "mk5695/trend-app:${env.BUILD_NUMBER}"
-        DOCKER_LATEST = "mk5695/trend-app:latest"
+        // Change to your Docker Hub ID
+        DOCKER_USER = "mk5695"
+        IMAGE_NAME  = "trend-app"
+        DOCKER_IMAGE = "${DOCKER_USER}/${IMAGE_NAME}:${env.BUILD_NUMBER}"
+        DOCKER_LATEST = "${DOCKER_USER}/${IMAGE_NAME}:latest"
     }
 
     stages {
-        stage('Clone') {
+        stage('Checkout') {
             steps {
-                // Ensure this matches your repo URL
-                git 'https://github.com/mahesh050695/trend.git'
+                // This ensures we are on the 'main' branch
+                checkout scm
             }
         }
 
         stage('Docker Build') {
             steps {
-                sh "docker build -t $DOCKER_IMAGE -t $DOCKER_LATEST ."
+                echo "Building Docker Image: ${DOCKER_IMAGE}"
+                sh "docker build -t ${DOCKER_IMAGE} -t ${DOCKER_LATEST} ."
             }
         }
 
         stage('Docker Push') {
             steps {
-                withCredentials([usernamePassword(credentialsId: 'dockerhub-creds', usernameVariable: 'USER', passwordVariable: 'PASS')]) {
-                    sh "echo $PASS | docker login -u $USER --password-stdin"
-                    sh "docker push $DOCKER_IMAGE"
-                    sh "docker push $DOCKER_LATEST"
+                withCredentials([usernamePassword(
+                    credentialsId: 'dockerhub-creds', 
+                    usernameVariable: 'USER', 
+                    passwordVariable: 'PASS'
+                )]) {
+                    sh "echo ${PASS} | docker login -u ${USER} --password-stdin"
+                    sh "docker push ${DOCKER_IMAGE}"
+                    sh "docker push ${DOCKER_LATEST}"
+                    sh "docker logout"
                 }
             }
         }
 
         stage('K8s Deploy') {
             steps {
-                // This updates the image tag in your yaml before applying
-                sh "sed -i 's|image:.*|image: $DOCKER_IMAGE|g' deployment.yaml"
-                sh "kubectl apply -f deployment.yaml"
-                sh "kubectl apply -f service.yaml"
+                script {
+                    // Update the image tag in deployment.yaml to the new build number
+                    sh "sed -i 's|image:.*|image: ${DOCKER_IMAGE}|g' deployment.yaml"
+                    
+                    // Apply the manifests
+                    sh "kubectl apply -f deployment.yaml"
+                    sh "kubectl apply -f service.yaml"
+                }
             }
         }
     }
 
     post {
         always {
-            // Clean up images to save disk space
-            sh "docker rmi $DOCKER_IMAGE $DOCKER_LATEST || true"
+            // Clean up local images to save disk space
+            sh "docker rmi ${DOCKER_IMAGE} ${DOCKER_LATEST} || true"
+            cleanWs()
+        }
+        success {
+            echo "Successfully deployed build ${env.BUILD_NUMBER}"
+        }
+        failure {
+            echo "Pipeline failed at build ${env.BUILD_NUMBER}. Check console output."
         }
     }
 }
