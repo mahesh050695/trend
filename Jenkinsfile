@@ -42,12 +42,12 @@ pipeline {
         stage('K8s Deploy') {
             steps {
                 script {
-                    // Update the image tag in deployment.yaml to the new build number
+                    // Update the image tag in deployment.yaml
                     sh "sed -i 's|image:.*|image: ${DOCKER_IMAGE}|g' deployment.yaml"
                     
-                    // Apply the manifests
-                    sh "kubectl apply -f deployment.yaml"
-                    sh "kubectl apply -f service.yaml"
+                    // Explicitly point to the kubeconfig file
+                    sh "kubectl apply -f deployment.yaml --kubeconfig=/var/lib/jenkins/.kube/config"
+                    sh "kubectl apply -f service.yaml --kubeconfig=/var/lib/jenkins/.kube/config"
                 }
             }
         }
